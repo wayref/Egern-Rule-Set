@@ -1,0 +1,146 @@
+name: Sync Rules from Upstream
+
+on:
+  schedule:
+    # Daily at 02:00 UTC (10:00 Beijing)
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Convert rules from upstream (blackmatrix7 + KeleeOne)
+        run: |
+          # Back up user-overridden files before conversion.
+          # A file is user-managed if its last commit was NOT by the sync bot.
+          mkdir -p /tmp/user_override
+          OVERRIDDEN=""
+          for f in Repcz/*.yaml; do
+            [ -f "$f" ] || continue
+            last_author=$(git log -1 --format='%an' -- "$f" 2>/dev/null || echo "")
+            if [ "$last_author" != "github-actions[bot]" ] && [ -n "$last_author" ]; then
+              echo "User-managed (will restore after convert): $f ($last_author)"
+              cp "$f" "/tmp/user_override/$(basename "$f")"
+              OVERRIDDEN="$OVERRIDDEN $f"
+            fi
+          done
+          echo "overridden=$OVERRIDDEN" >> "$GITHUB_ENV"
+
+          # Run conversion (blackmatrix7 direct + KeleeOne merge for Telegram)
+          python3 scripts/convert.py --output-dir .
+
+          # Restore user-overridden files
+          for f in $OVERRIDDEN; do
+            cp "/tmp/user_override/$(basename "$f")" "$f"
+            echo "Restored user version: $f"
+          done
+
+      - name: Mirror non-converted rules (hin0ka AI, KeleeOne .lsr)
+        run: |
+          MIRRORS=(
+            "https://hub.hin0ka.com/rules/Egern/AI.yaml|hin0ka/AI.yaml"
+            "https://raw.githubusercontent.com/mihoyo-typ/KeleeOne/Loon/Rule/Lsr/SpeedtestInternational.lsr|KeleeOne/SpeedtestInternational.lsr"
+          )
+          for entry in "${MIRRORS[@]}"; do
+            url="${entry%%|*}"
+            path="${entry##*|}"
+            if [ -f "$path" ]; then
+              last_author=$(git log -1 --format='%an' -- "$path" 2>/dev/null || echo "")
+              if [ "$last_author" != "github-actions[bot]" ] && [ -n "$last_author" ]; then
+                echo "SKIP (user-managed): $path ($last_author)"
+                continue
+              fi
+            fi
+            tmpfile=$(mktemp)
+            if ! curl -sL --max-time 120 --fail "$url" -o "$tmpfile"; then
+              echo "FAIL (download): $path"
+              rm -f "$tmpfile"
+              continue
+            fi
+            if [ ! -s "$tmpfile" ]; then
+              echo "FAIL (empty): $path"
+              rm -f "$tmpfile"
+              continue
+            fi
+            # Content validation: an Egern rule file must contain
+            # domain_suffix_set: and a plausible number of rules,
+            # otherwise an upstream error page would overwrite good data.
+            if [ "$path" = "hin0ka/AI.yaml" ]; then
+              if ! grep -q "domain_suffix_set:" "$tmpfile"; then
+                echo "FAIL (bad content): $path has no domain_suffix_set"
+                rm -f "$tmpfile"
+                continue
+              fi
+              rule_count=$(grep -c "^[[:space:]]*- " "$tmpfile")
+              if [ "$rule_count" -le 100 ]; then
+                echo "FAIL (too few rules): $path has only $rule_count rules"
+                rm -f "$tmpfile"
+                continue
+              fi
+            fi
+            # Filter out Meta domains from AI.yaml (they belong in Meta.yaml)
+            if [ "$path" = "hin0ka/AI.yaml" ]; then
+              grep -v -E "^\s*- (.*\.)?meta\.com\s*$|^\s*- meta\.ai\s*$|^\s*- muse\.ai\s*$|^\s*- llama\.com\s*$|^\s*- metaaiusercontent\.com\s*$|^\s*- metaaivm\.com\s*$|^\s*- apple-relay\.apple\.com\s*$|^\s*- apple-relay\.fastly-edge\.com\s*$|^\s*- apple-relay\.mask\.apple-dns\.net\s*$|^\s*- guzzoni\.apple\.com\s*$|^\s*- gspe1-ssl\.ls\.apple\.com\s*$|^\s*- smoot\.apple\.com\s*$|^\s*- apps\.mzstatic\.com\s*$|^\s*- gateway\.icloud\.com\s*$|^\s*- kimi\.ai\s*$|^\s*- moonshot\.ai\s*$|^\s*- minimax\.io\s*$|^\s*- qoder\.com\s*$" "$tmpfile" > "${tmpfile}.filtered" && mv "${tmpfile}.filtered" "$tmpfile"
+              echo "Filtered Meta domains from $path"
+            fi
+            if [ -f "$path" ] && cmp -s "$tmpfile" "$path"; then
+              echo "UNCHANGED: $path"
+            else
+              mkdir -p "$(dirname "$path")"
+              mv "$tmpfile" "$path"
+              echo "UPDATED: $path"
+            fi
+            rm -f "$tmpfile"
+          done
+
+      - name: Merge Meta.yaml from w8626734 (add-only)
+        run: |
+          # Meta.yaml is user-managed: only genuinely new upstream
+          # entries are appended. Nothing is deleted, reordered or
+          # rewritten when there is nothing new; a failed fetch
+          # leaves the file untouched.
+          python3 scripts/merge-meta.py
+
+      - name: Split Meta.yaml into per-service files
+        run: |
+          # Per-service files (Facebook/Instagram/WhatsApp/Threads/
+          # Messenger) are derived from Meta.yaml, so they update
+          # automatically whenever the bucket changes.
+          python3 scripts/split-meta.py
+
+      - name: Merge Microsoft.yaml from Repcz + LinkedIn (add-only)
+        run: |
+          # Microsoft.yaml is user-managed: only genuinely new
+          # entries from the repo's own Repcz files and LinkedIn
+          # are appended. Gaming, third-party vendors, keywords,
+          # user-agent, IP and ASN entries are excluded. Nothing is
+          # deleted, reordered or rewritten when there is nothing new.
+          python3 scripts/merge-microsoft.py
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes, nothing to commit."
+          else
+            git commit -m "Sync rules from upstream ($(date -u +%Y-%m-%d))"
+            git push
+          fi

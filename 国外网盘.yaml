@@ -1,0 +1,76 @@
+domain_set:
+  - www.googleapis.com
+
+domain_suffix_set:
+  - docs.google.com
+  - drive.google.com
+  - googledrive.com
+  - googleusercontent.com
+  - db.tt
+  - dropbox-dns.com
+  - dropbox.com
+  - dropbox.tech
+  - dropbox.zendesk.com
+  - dropboxapi.com
+  - dropboxbusiness.com
+  - dropboxcaptcha.com
+  - dropboxforum.com
+  - dropboxforums.com
+  - dropboxinsiders.com
+  - dropboxmail.com
+  - dropboxpartners.com
+  - dropboxstatic.com
+  - dropboxusercontent.com
+  - getdropbox.com
+  - paper-attachments.s3.amazonaws.com
+  - 1drv.com
+  - livefilestore.com
+  - microsoftpersonalcontent.com
+  - oneclient.sfx.ms
+  - onedrive.com
+  - onedrive.live.com
+  - photos.live.com
+  - sharepoint.com
+  - sharepointonline.com
+  - skydrive.wns.windows.com
+  - spoprod-a.akamaihd.net
+  - storage.live.com
+  - storage.msn.com
+  - mega.co.nz
+  - mega.io
+  - mega.nz
+  - terabox.com
+  - teraboxcdn.com
+  - dlandroid.rcv.sandai.net
+  - hub5idx.v6.shub.sandai.net
+  - hub5pn.wap.sandai.net
+  - hub5pnc.sandai.net
+  - hub5pr.v6.phub.sandai.net
+  - hubciddata.sandai.net
+  - yadi.sk
+  - yastatic.net
+
+user_agent_set:
+  - '%E4%BA%91%E7%AB%AF%E7%A1%AC%E7%9B%98*'
+  - '*com.google.Drive*'
+  - 'Google.Drive*'
+
+domain_keyword_set:
+  - 1drv
+  - onedrive
+  - skydrive
+  - mypikpak
+
+ip_cidr_set:
+  - 185.206.24.0/22
+  - 66.203.126.0/23
+  - 94.24.36.0/23
+
+ip_cidr6_set:
+  - 2a0b:e40:1::/48
+  - 2a0b:e40:2::/47
+  - 2a0b:e41:1::/48
+  - 2a0b:e42:1::/48
+  - 2a0b:e43:1::/48
+  - 2a0b:e44:1::/48
+  - 2a0b:e45:1::/48
